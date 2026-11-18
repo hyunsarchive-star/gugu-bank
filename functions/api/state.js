@@ -1,12 +1,17 @@
 // GET /api/state[?since=번호]  → 전체 데이터 (로그인 필요)
 // PUT /api/state  { baseRev, state } → 저장 (로그인 필요). 그 사이 다른 사람이 저장했으면 409 를 돌려줘요.
-import { json, readAuth, loadDoc, saveDoc, publicState } from '../_lib/util.js';
+import { json, readAuth, loadDoc, loadRev, saveDoc, publicState } from '../_lib/util.js';
 
 export async function onRequestGet({ request, env }) {
   const au = await readAuth(request, env);
   if (!au) return json({ error: '로그인이 필요해요' }, 401);
-  const doc = await loadDoc(env);
   const since = new URL(request.url).searchParams.get('since');
+  if (since !== null) {
+    // 바뀐 게 없으면 번호만 확인하고 바로 끝내요 (데이터 전체를 읽거나 풀지 않아요)
+    const r = await loadRev(env);
+    if (r !== null && +since === r) return json({ rev: r, same: true });
+  }
+  const doc = await loadDoc(env);
   if (since !== null && +since === doc.rev) return json({ rev: doc.rev, same: true });
   return json({ rev: doc.rev, state: publicState(doc.state) });
 }

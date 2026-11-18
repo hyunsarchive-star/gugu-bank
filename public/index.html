@@ -75,7 +75,7 @@ function norm(x){x=Object.assign(blank(),x);cleanJobs(x);if(x.phase>2)x.phase=x.
   for(let i=1;c<L;i++){const tk=t.code+'-'+String(i).padStart(3,'0');if(!x.sh.some(y=>y.tk===tk)){x.sh.push({tk,stock:t.id,owner:''});c++}}});return x}
 // ───── 서버 연결 (Cloudflare Pages Functions + KV) ─────
 // 데이터는 전부 서버(KV)에 있고, 브라우저에는 로그인 토큰만 (탭을 닫으면 사라지는 sessionStorage) 둡니다.
-async function api(path,opt){opt=opt||{};let r;try{r=await fetch('/api/'+path,{method:opt.method||'GET',headers:Object.assign({'Content-Type':'application/json'},TOKEN?{Authorization:'Bearer '+TOKEN}:{}),body:opt.body?JSON.stringify(opt.body):undefined,cache:'no-store'})}catch(e){return{status:0,j:null}}let j=null;try{j=await r.json()}catch(e){}return{status:r.status,j}}
+async function api(path,opt){opt=opt||{};let r;try{r=await fetch('/api/'+path,{method:opt.method||'GET',headers:Object.assign({'Content-Type':'application/json'},TOKEN?{Authorization:'Bearer '+TOKEN}:{}),body:opt.body?JSON.stringify(opt.body):undefined,cache:'no-store'})}catch(e){srvMark(0);return{status:0,j:null}}let j=null;try{j=await r.json()}catch(e){}srvMark(r.status);return{status:r.status,j}}
 function saveAuth(){try{sessionStorage.setItem('gugu-auth',JSON.stringify(TOKEN?{t:TOKEN,me,teacher:view.teacher}:null))}catch(e){}}
 function dropAuth(msg){view.rst=null;TOKEN=null;me=null;view.teacher=false;S=blank();REV=0;saveAuth();loadRoster().then(render);if(msg)toast(msg)}
 async function loadRoster(){const r=await api('roster');if(r.status===200)ROSTER=r.j.students||[];return r}
@@ -86,13 +86,23 @@ async function save(){const r=await api('state',{method:'PUT',body:{baseRev:REV,
 async function mut(fn){for(let i=0;i<6;i++){const l=await fetchState();if(l===undefined){if(TOKEN)toast('서버에 연결할 수 없어요. 잠시 뒤 다시 해 주세요.');return}
   S=norm(l||{});fn(S);S=norm(S);snapAll(S);const r=await save();if(r==='conflict')continue;if(r==='ok'){if(!view.teacher){const l2=await fetchState();if(l2)S=norm(l2)}render()}return}
  toast('다른 친구가 동시에 저장하고 있어요. 한 번만 더 눌러 주세요.');await fetchState().then(l=>{if(l)S=norm(l)});render()}
-async function poll(){if(document.hidden)return;if(!TOKEN){if(!/INPUT|SELECT/.test((document.activeElement||{}).tagName||'')){const r=await loadRoster();if(r.status===200)render()}return}
+let srvDown=0,lastAct=Date.now(),pollBusy=false;
+function srvMark(st){const bad=st===0||st>=500||st===429,old=srvDown;srvDown=bad?(st||-1):0;if(!!old===bad&&old===srvDown)return;let b=document.getElementById('srvbar');
+ if(!bad){if(b)b.remove();return}if(!b){b=document.createElement('div');b.id='srvbar';b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:999;background:#b3261e;color:#fff;padding:8px 12px;font-size:14px;text-align:center';document.body.appendChild(b)}
+ b.textContent=st===0?'서버에 연결할 수 없어요. 인터넷을 확인해 주세요. 데이터는 그대로 있어요. 자동으로 다시 시도해요.':'서버가 지금 응답하지 못해요. 오늘 서버 무료 사용량을 다 썼을 수 있어요. 데이터는 그대로 있어요. 내일 오전 9시(한국 시간)에 다시 열리고, 그동안 자동으로 다시 시도해요.'}
+['pointerdown','keydown','touchstart'].forEach(e=>addEventListener(e,()=>{lastAct=Date.now()},{passive:true}));
+// 새로고침 간격: 평소 10초 · 2분 동안 아무것도 안 누르면 30초 · 로그인 전 60초 · 서버 문제 중 30초 (무료 사용량 아끼기)
+const pollGap=()=>srvDown?30000:!TOKEN?60000:Date.now()-lastAct>120000?30000:10000;
+async function pollLoop(){try{await poll()}catch(e){}setTimeout(pollLoop,pollGap())}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){lastAct=Date.now();poll()}});
+async function poll(){if(pollBusy)return;pollBusy=true;try{await pollOnce()}finally{pollBusy=false}}
+async function pollOnce(){if(document.hidden)return;if(!TOKEN){if(!/INPUT|SELECT/.test((document.activeElement||{}).tagName||'')){const r=await loadRoster();if(r.status===200)render()}return}
  const r=await api('state?since='+REV);if(r.status===401)return dropAuth('로그인이 만료됐어요. 다시 들어와 주세요.');if(r.status!==200||r.j.same)return;REV=r.j.rev;S=norm(r.j.state||{});if(!document.activeElement||!/INPUT|SELECT/.test(document.activeElement.tagName))render()}
 async function init(){
  try{const a=JSON.parse(sessionStorage.getItem('gugu-auth')||'null');if(a&&a.t){TOKEN=a.t;me=a.me||null;view.teacher=!!a.teacher;if(view.teacher)view.tab='queue'}}catch(e){}
  await loadRoster();
  if(TOKEN){const l=await fetchState();if(l)S=norm(l)}
- render();setInterval(poll,4000);
+ render();setTimeout(pollLoop,pollGap());
 }
 const ok=t=>t.status==='ok';
 const bal=sid=>S.tx.filter(t=>t.sid===sid&&ok(t)).reduce((a,t)=>a+(t.type==='in'?t.amt:-t.amt),0);

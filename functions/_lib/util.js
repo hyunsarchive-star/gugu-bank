@@ -63,7 +63,16 @@ export async function loadDoc(env) {
   return d || { rev: 0, state: null };
 }
 export async function saveDoc(env, doc) {
-  await env.BANK.put('state', JSON.stringify(doc));
+  // 버전 번호를 KV 메타데이터에도 함께 적어 둬요 (쓰기는 그대로 1번) → 새로고침 확인 때 큰 데이터를 풀지 않고 번호만 읽을 수 있어요
+  await env.BANK.put('state', JSON.stringify(doc), { metadata: { rev: doc.rev } });
+}
+// 버전 번호만 가볍게 읽어요. 메타데이터가 없는 예전 데이터면 null (그땐 전체를 읽어요).
+export async function loadRev(env) {
+  const { value, metadata } = await env.BANK.getWithMetadata('state', 'stream');
+  if (value && value.cancel) {
+    try { await value.cancel(); } catch (e) { /* 본문은 읽지 않아요 */ }
+  }
+  return metadata && typeof metadata.rev === 'number' ? metadata.rev : null;
 }
 
 // 브라우저로 보내기 전에 비밀번호(해시)를 가립니다: 설정됨 → '*', 미설정 → ''
