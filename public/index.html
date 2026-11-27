@@ -238,7 +238,7 @@ function stocks(sid,canAdd){
   return `<tr><td><b>${sh.tk}</b></td><td>${esc(stk(sh.stock)?.name)}</td><td class="n">${sh.cost?W(Math.round(sh.cost)):'-'}</td><td>${o?`<span class="sell">매도 주문중 ${W(o.price)}</span> ${me?`<button class="s" onclick="cancelOrd('${o.id}')">취소</button>`:''}`:canAdd?`<input id="ap${sh.tk}" type="number" min="1" style="width:90px" placeholder="팔 가격"> <button class="sb" onclick="sellOrd('${sh.tk}')">매도 주문</button>`:'-'}</td></tr>`}).join('');
  const board=S.stocks.map(x=>{
   const bs=S.ord.filter(o=>o.side==='buy'&&o.status==='open'&&o.stock===x.id).sort((a,b)=>b.price-a.price),ss=S.ord.filter(o=>o.side==='sell'&&o.status==='open'&&o.stock===x.id).sort((a,b)=>a.price-b.price);
-  const n=Math.max(bs.length,ss.length),cx=o=>view.teacher?`${o.side==='sell'&&o.sid?` <button class="s" onclick="unfill('${o.id}')">주문 미체결</button>`:''} <button class="r" onclick="delOrd('${o.id}')">삭제</button>`:me&&o.sid===me?` <button class="s" onclick="cancelOrd('${o.id}')">취소</button>`:'';
+  const n=Math.max(bs.length,ss.length),cx=o=>view.teacher?`${o.side==='sell'&&o.sid?` <button class="g" onclick="schoolStock('${o.id}')">🏫 발행사 매입</button> <button class="s" onclick="unfill('${o.id}')">주문 미체결</button>`:''} <button class="r" onclick="delOrd('${o.id}')">삭제</button>`:me&&o.sid===me?` <button class="s" onclick="cancelOrd('${o.id}')">취소</button>`:'';
   let t='';for(let i=0;i<n;i++){const b=bs[i],l=ss[i];t+=`<tr><td>${b?`<span class="buy">${nm(b.sid)} · ${W(b.price)}</span>${cx(b)}`:''}</td><td>${l?`<span class="sell">${l.tk} · ${nm(l.sid)} · ${W(l.price)}</span>${cx(l)}`:''}</td></tr>`}
   return `<h2>${esc(x.name)} <span class="mut">${esc(x.code)} · 현재가 ${W(x.price)}</span></h2><div class="tw"><table><tr><th class="bth">🔴 사겠다 (매수)</th><th class="sth">🔵 팔겠다 (매도)</th></tr>${t||'<tr><td colspan="2" class="mut">주문이 없어요</td></tr>'}</table></div>`}).join('');
  const tr=S.trades.slice(view.teacher?-25:-6).reverse().map(t=>`<tr><td>${t.date.slice(5)}</td><td>${t.tk}</td><td><span class="buy">${nm(t.buyer)}</span> ← <span class="sell">${nm(t.seller)}</span></td><td class="n">${W(t.price)}</td>${view.teacher?`<td><button class="r" onclick="delTrade('${t.id}')">삭제</button></td>`:''}</tr>`).join('');
@@ -262,6 +262,11 @@ const UNF='거래 마감까지 체결되지 않았어요. 주식은 그대로 �
 function unfill(id){return mut(s=>{const o=s.ord.find(x=>x.id===id);if(o&&o.side==='sell'&&o.sid&&o.status==='open'){o.status='cancel';o.unfilled=1;o.reason=UNF;o.cdate=today()}})}
 async function unfillAll(){const n=S.ord.filter(o=>o.side==='sell'&&o.sid&&o.status==='open').length;if(!n)return;if(!await ask(`거래를 마감하고 학생이 건 매도 주문 ${n}건을 모두 미체결로 돌려보낼까요? (발행사 주문은 그대로예요)`))return;
  return mut(s=>{s.ord.forEach(o=>{if(o.side==='sell'&&o.sid&&o.status==='open'){o.status='cancel';o.unfilled=1;o.reason=UNF;o.cdate=today()}})})}
+// 학생이 낸 매도 주문을 발행사(학교)가 그 가격에 사 줘요: 학생 통장에 입금, 주식은 발행사 보유로 돌아가요 (시세는 바꾸지 않아요)
+function schoolStock(id){return mut(s=>{const o=s.ord.find(x=>x.id===id);if(!o||o.side!=='sell'||!o.sid||o.status!=='open')return;
+ const sh=s.sh.find(x=>x.tk===o.tk);if(!sh||sh.owner!==o.sid){o.status='cancel';o.reason='이 주식을 갖고 있지 않아서 주문이 취소됐어요';return}
+ addTx(o.sid,o.tk+' 매도 (발행사 매입)','in',o.price,'ok','teacher');s.tx[s.tx.length-1].outTxt='-1주 출고';
+ const oc=sh.cost;sh.owner='';sh.cost=0;o.status='done';o.school=1;s.trades.push({id:uid(),date:today(),tk:o.tk,buyer:'',seller:o.sid,price:o.price,cost:oc,school:1})})}
 function cancelOrd(id){mut(s=>{const o=s.ord.find(x=>x.id===id);if(o&&o.status==='open')o.status='cancel'})}
 function dealApply(s,bid,lid){const b=s.ord.find(x=>x.id===bid),l=s.ord.find(x=>x.id===lid);if(!b||!l||b.status!=='open'||l.status!=='open')return;
  const sh=s.sh.find(x=>x.tk===l.tk);if(!sh||sh.owner!==l.sid){toast('판매자가 이 주식을 갖고 있지 않아요');l.status='cancel';return}
@@ -379,8 +384,28 @@ function holdCard(sid){const mine=S.sh.filter(y=>y.owner===sid);if(!mine.length)
   return `<tr><td style="text-align:left">${stTag(x.id)}</td><td class="n">${q}주</td><td class="n">${cq?W(cost):'-'}</td><td class="n">${W(val)}</td><td class="n ${g>=0?'in':'out'}">${cq?sgn(g):'-'}</td><td class="n ${g>=0?'in':'out'}">${cq?rt(g,cost):'-'}</td></tr>`}).join('');
  const g=tv-tc;
  return `<div style="margin-top:10px"><b>📈 보유 주식</b> <span class="mut">(산 가격 기준 투자 원금 대비)</span><div class="tw"><table><tr><th>종목</th><th>보유</th><th>투자 원금</th><th>현재 평가금액</th><th>늘어난 금액</th><th>수익률</th></tr>${rows}<tr><td><b>합계</b></td><td class="n"><b>${tq}주</b></td><td class="n"><b>${tc?W(tc):'-'}</b></td><td class="n"><b>${W(mine.reduce((a,y)=>a+Math.round(stk(y.stock)?.price||0),0))}</b></td><td class="n ${g>=0?'in':'out'}"><b>${tc?sgn(g):'-'}</b></td><td class="n ${g>=0?'in':'out'}"><b>${tc?rt(g,tc):'-'}</b></td></tr></table></div><div class="mut">매입가 기록이 없는 주식은 투자 원금·수익률 계산에서 빠져요.</div></div>`}
+// 부동산: 산 때·판 때·소유 기간·아낀 자릿세 (자릿세는 소유 기간 중 다른 학생에게 걷은 날 중 내 통장에서는 걷지 않은 날의 금액이에요)
+function estHist(sid){const cur=[],done=[];S.props.forEach(p=>{let open=null;S.ptx.filter(t=>t.seat===p.name).forEach(t=>{
+  if(t.seller===sid){done.push({seat:p.name,from:open?open.date:'',to:t.date||'',buy:open?open.price:t.cost,sell:t.price,hand:open?open.kind!=='trade':false,school:t.kind==='school',gift:t.kind==='assign'});open=null}
+  if(t.buyer===sid)open={date:t.date||'',price:t.price,kind:t.kind}});
+  if(p.owner===sid)cur.push({seat:p.name,p,from:open?open.date:'',buy:open?open.price:null,hand:open?open.kind!=='trade':false})});return {cur,done}}
+function feeSaved(sid,spans){const by={};S.tx.filter(t=>ok(t)&&t.type==='out'&&/자릿세/.test(t.memo||'')&&t.amt>0).forEach(t=>{const e=by[t.date]||(by[t.date]={a:{},s:new Set()});e.a[t.amt]=(e.a[t.amt]||0)+1;e.s.add(t.sid)});
+ const days={};Object.keys(by).forEach(d=>{const e=by[d];if(e.s.has(sid))return;if(!spans.some(([f,to])=>d>=(f||'')&&(!to||d<=to)))return;days[d]=+Object.keys(e.a).sort((x,y)=>e.a[y]-e.a[x])[0]});
+ const v=Object.values(days);return {sum:v.reduce((a,b)=>a+b,0),n:v.length}}
+function estCard(sid){const H=estHist(sid);if(!H.cur.length&&!H.done.length)return '<div class="mut" style="margin-top:8px">🏠 부동산 거래 기록이 없어요</div>';
+ const td=today(),dd=d=>d?d.slice(2).replace(/-/g,'.'):'-',days=(f,t)=>f?Math.max(1,Math.round((new Date(t)-new Date(f))/864e5)+1)+'일':'-',sg=n=>(n>=0?'+':'')+W(n),pc=(g,b)=>b>0?` (${g>=0?'+':''}${(g/b*100).toFixed(1)}%)`:'',cl=g=>g>=0?'in':'out';
+ const fs=(f,t)=>{if(!f)return '-';const r=feeSaved(sid,[[f,t]]);return r.n?`<b>${W(r.sum)}</b> <span class="mut">(${r.n}회)</span>`:'-'};
+ const cur=H.cur.map(r=>{const pr=priceOf(r.p),g=r.buy!=null?pr-r.buy:null;return `<tr><td>${esc(r.seat)}</td><td>${dd(r.from)}${r.hand?' ✋':''}</td><td class="n">${r.buy!=null?W(r.buy):'-'}</td><td class="n">${W(pr)}</td><td class="n ${g==null?'':cl(g)}">${g==null?'-':sg(g)+pc(g,r.buy)}</td><td class="n">${days(r.from,td)}</td><td class="n">${fs(r.from,'')}</td></tr>`}).join('');
+ const done=H.done.map(r=>{const g=r.buy!=null?r.sell-r.buy:null;return `<tr><td>${esc(r.seat)}${r.school?' 🏫':''}</td><td>${dd(r.from)}${r.hand?' ✋':''} → ${dd(r.to)}</td><td class="n">${r.buy!=null?W(r.buy):'-'}</td><td class="n">${W(r.sell)}</td><td class="n ${g==null?'':cl(g)}">${g==null?'-':sg(g)+pc(g,r.buy)}</td><td class="n">${days(r.from,r.to)}</td><td class="n">${fs(r.from,r.to)}</td></tr>`}).join('');
+ const unr=H.cur.reduce((a,r)=>a+(r.buy!=null?priceOf(r.p)-r.buy:0),0),rea=H.done.reduce((a,r)=>a+(r.buy!=null?r.sell-r.buy:0),0),all=feeSaved(sid,H.cur.filter(r=>r.from).map(r=>[r.from,'']).concat(H.done.filter(r=>r.from).map(r=>[r.from,r.to])));
+ const head='<tr><th>자리</th><th>매입일</th><th>매입가</th><th>현재 공시가</th><th>수익</th><th>소유 기간</th><th>아낀 자릿세</th></tr>';
+ return `<div style="margin-top:10px"><b>🏠 부동산</b> <span class="mut">(✋ 선생님이 지정한 자리 · 🏫 학교 매입)</span>
+ ${H.cur.length?`<div class="mut">현재 소유</div><div class="tw"><table>${head}${cur}</table></div>`:''}
+ ${H.done.length?`<div class="mut">판매한 자리</div><div class="tw"><table><tr><th>자리</th><th>매입일 → 판매일</th><th>매입가</th><th>판매가</th><th>수익</th><th>소유 기간</th><th>아낀 자릿세</th></tr>${done}</table></div>`:''}
+ <div>평가 수익 <span class="${cl(unr)}"><b>${sg(unr)}</b></span> · 판매 수익 <span class="${cl(rea)}"><b>${sg(rea)}</b></span> · 아낀 자릿세 합계 <b>${W(all.sum)}</b> <span class="mut">(${all.n}회)</span></div>
+ <div class="mut">아낀 자릿세는 소유 기간 중 다른 학생에게 자릿세를 걷은 날의 금액이에요 (내 통장에서 걷지 않은 날만). 같은 날 자리가 여러 개여도 한 번만 세요. 매입일 기록이 없는 자리는 계산에서 빠져요. 재산세는 수익에 포함하지 않았어요.</div></div>`}
 function assetCard(sid){const a=assets(sid),f=c=>c?`<span class="${c.v>=0?'in':'out'}"><b>${c.v>=0?'+':''}${W(c.v)}</b></span> <span class="mut">(${c.d.slice(5).replace('-','/')}${c.exact?'':' · 기록 시작 이후'} 대비)</span>`:'<span class="mut">기록이 쌓이면 보여요</span>';
- return `<div class="card"><b>💰 나의 자산 현황</b><div class="tw"><table><tr><th>입출금 통장</th><th>예금</th><th>부동산</th><th>주식</th><th>총 자산</th></tr><tr><td class="n">${W(a.cash)}</td><td class="n">${W(a.dep)}</td><td class="n">${W(a.pr)}</td><td class="n">${W(a.stv)}</td><td class="n"><b>${W(a.total)}</b></td></tr></table></div>${holdCard(sid)}<div style="margin-top:8px">지난 2주 대비 ${f(chg(sid,14))}</div><div>한 달 대비 ${f(chg(sid,30))}</div></div>`}
+ return `<div class="card"><b>💰 나의 자산 현황</b><div class="tw"><table><tr><th>입출금 통장</th><th>예금</th><th>부동산</th><th>주식</th><th>총 자산</th></tr><tr><td class="n">${W(a.cash)}</td><td class="n">${W(a.dep)}</td><td class="n">${W(a.pr)}</td><td class="n">${W(a.stv)}</td><td class="n"><b>${W(a.total)}</b></td></tr></table></div>${holdCard(sid)}${estCard(sid)}<div style="margin-top:8px">지난 2주 대비 ${f(chg(sid,14))}</div><div>한 달 대비 ${f(chg(sid,30))}</div></div>`}
 const PH={1:'📰 1주차 · 뉴스 공지 + 거래 가능',2:'💹 2주차 · 가격 공시 (거래 중지)'};
 const mktBar=k=>{const o=S.mkt[k];
  const msg=k==='stock'?`${S.phase?PH[S.phase]:'⏸ 주식 시장 준비 중'} ${o?'🟢 매수·매도 주문을 올릴 수 있어요.':'🔴 지금은 거래할 수 없어요. 공시된 가격으로 내 손익을 살펴봐요.'}`
@@ -610,24 +635,60 @@ function depAdmin(){const rows=S.deps.slice().sort((a,b)=>a.start<b.start?1:-1).
 function aucCalc(a){let pool=a.bids.filter(b=>b.bid>=(a.min||0)).slice().sort((x,y)=>y.bid-x.bid||((x.t||0)-(y.t||0)));const failed=[];
  for(;;){const w=pool.slice(0,a.qty||1);if(!w.length)return{winners:[],price:0,failed};const price=Math.min(...w.map(x=>x.bid)),bad=w.find(x=>bal(x.sid)<price);
   if(!bad)return{winners:w.map(x=>({sid:x.sid,bid:x.bid})),price,failed};failed.push({sid:bad.sid,bid:bad.bid});pool=pool.filter(x=>x!==bad)}}
-async function aucForm(id){const a=id?S.auctions.find(x=>x.id===id):null;
+async function aucForm(id){const a=id?S.auctions.find(x=>x.id===id):null;if(a&&a.kind==='order')return orderForm(id);
  const v=await form(a?'경매 수정':'경매 올리기',[{k:'title',label:'경매 대상',val:a?a.title:''},{k:'qty',label:'수량(낙찰 인원)',type:'number',val:a?a.qty:1},{k:'min',label:'최소 입찰가',type:'number',val:a?a.min:0},{k:'note',label:'설명(선택)',val:a?a.note||'':''}]);
  if(!v)return;const title=v.title.trim(),qty=Math.round(+v.qty),min=Math.max(0,Math.round(+v.min)||0);if(!title||!(qty>=1))return toast('경매 대상과 수량(1 이상)을 확인해 주세요');
  mut(s=>{if(a){const x=s.auctions.find(y=>y.id===id);if(x&&x.status==='open')Object.assign(x,{title,qty,min,note:v.note.trim()})}else s.auctions.push({id:uid(),title,qty,min,note:v.note.trim(),status:'open',created:today(),bids:[]})})}
-async function bidAuc(id){const a=S.auctions.find(x=>x.id===id);if(!a||a.status!=='open')return toast('이미 끝난 경매예요');const mine=a.bids.find(b=>b.sid===me);
+async function bidAuc(id){const a=S.auctions.find(x=>x.id===id);if(!a||a.status!=='open')return toast('이미 끝난 경매예요');if(a.kind==='order')return bidOrder(id);const mine=a.bids.find(b=>b.sid===me);
  const v=await ask(`「${a.title}」에 얼마까지 낼 수 있나요? (원하는 입찰 가격)${a.min?` 최소 ${a.min}구미부터예요.`:''} 낙찰되면 낙찰자 중 가장 낮은 입찰가만큼 통장에서 나가요. 현재 잔액 ${bal(me)}구미`,{input:mine?mine.bid:a.min||''});if(v===false)return;
  const n=Math.round(+v);if(!(n>0))return toast('입찰 가격을 적어 주세요');if(n<(a.min||0))return toast(`최소 입찰가(${a.min}구미) 이상으로 적어 주세요`);if(n>bal(me))return toast('잔액보다 높게 입찰할 수 없어요');
  mut(s=>{const x=s.auctions.find(y=>y.id===id);if(!x||x.status!=='open')return;const b=x.bids.find(y=>y.sid===me);if(b){b.bid=n;b.t=Date.now()}else x.bids.push({sid:me,bid:n,t:Date.now()})})}
 async function cancelBid(id){if(!await ask('입찰을 취소할까요?'))return;mut(s=>{const x=s.auctions.find(y=>y.id===id);if(x&&x.status==='open')x.bids=x.bids.filter(b=>b.sid!==me)})}
-async function finishAuc(id){const a=S.auctions.find(x=>x.id===id);if(!a)return;const c=aucCalc(a),nm2=x=>st(x.sid)?.name||'?';
+async function finishAuc(id){const a=S.auctions.find(x=>x.id===id);if(!a)return;if(a.kind==='order')return finishOrder(id);const c=aucCalc(a),nm2=x=>st(x.sid)?.name||'?';
  if(!await ask(c.winners.length?`「${a.title}」 경매를 마감할까요? 낙찰: ${c.winners.map(nm2).join(', ')} · 낙찰가 ${c.price}구미. 낙찰된 학생 통장에서 ${c.price}구미씩 바로 출금돼요.`:`「${a.title}」 경매를 마감할까요? 낙찰될 학생이 없어요.`))return;
  mut(s=>{const x=s.auctions.find(y=>y.id===id);if(!x||x.status!=='open')return;const r=aucCalc(x);
   r.winners.forEach(w=>addTx(w.sid,`경매 낙찰: ${x.title} (낙찰가 ${r.price}구미)`,'out',r.price,'ok','teacher',today(),'auction'));
   x.status='done';x.res={winners:r.winners,price:r.price,failed:r.failed,date:today()}})}
 async function delAuc(id){const a=S.auctions.find(x=>x.id===id);if(!a)return;if(!await ask(a.status==='done'?'이 경매 기록을 삭제할까요? (이미 출금된 통장 기록은 그대로 남아요)':'이 경매를 삭제할까요? 입찰 내용도 사라져요.'))return;mut(s=>{s.auctions=s.auctions.filter(x=>x.id!==id)})}
+// ───── 순서 경매: 모두가 구미를 적어 내고, 높은 금액 순서대로 순서가 정해져요 (낸 금액은 본인 통장에서 출금) ─────
+// 같은 금액이면 ① 벌금 건수가 적은 순 ② 면제권 건수가 적은 순 ③ 우수활동 건수가 많은 순 (그래도 같으면 먼저 낸 학생) → 비고에 적어요.
+function ordStat(sid,since){const L=S.tx.filter(t=>t.sid===sid&&ok(t)&&(!since||(t.date||'')>=since));let f=0,e=0,m=0;L.forEach(t=>{const k=catKey(t);if(['fine','miss','mB','mJ'].includes(k))f++;else if(['exempt','exJ','exB','exT'].includes(k))e++;else if(k==='merit')m++});return {f,e,m}}
+function orderCalc(a){const since=a.since||'',bids={};a.bids.forEach(b=>bids[b.sid]=b);
+ const rows=S.students.map(x=>{const b=bids[x.id],st0=ordStat(x.id,since),bad=b&&b.bid>bal(x.id);return Object.assign({sid:x.id,has:!!b,raw:b?b.bid:0,bid:b&&!bad?b.bid:0,t:b?(b.t||0):1e15,low:!!bad},st0)});
+ rows.sort((x,y)=>y.bid-x.bid||x.f-y.f||x.e-y.e||y.m-x.m||x.t-y.t);
+ const why=(x,y)=>x.f!==y.f?'① 벌금 적은 순':x.e!==y.e?'② 면제권 적은 순':x.m!==y.m?'③ 우수활동 많은 순':'모두 같아서 먼저 제출한 순';
+ rows.forEach((r,i)=>{r.rank=i+1;const prev=rows[i-1],next=rows[i+1],tp=prev&&prev.bid===r.bid,tn=next&&next.bid===r.bid;const n=[];
+  if(tp||tn){n.push(`동액 ${W(r.bid)}구미 · ${why(tp?prev:r,tp?r:next)}`);n.push(`벌금 ${r.f}건 · 면제권 ${r.e}건 · 우수활동 ${r.m}건`)}
+  if(!r.has)n.push('미제출 → 0구미 처리');else if(r.low)n.push(`잔액 부족으로 입찰 무효 → 0구미 처리 (제출 ${W(r.raw)})`);r.note=n.join(' / ')});return rows}
+async function orderForm(id){const a=id?S.auctions.find(x=>x.id===id):null;
+ const v=await form(a?'순서 경매 수정':'순서 경매 올리기',[{k:'title',label:'순서 이름',val:a?a.title:'',ph:1},{k:'min',label:'최소 입찰가',type:'number',val:a?a.min:0},{k:'since',label:'집계 시작일(빈칸=전체)',type:'date',val:a?a.since||'':''},{k:'note',label:'설명(선택)',val:a?a.note||'':''}]);
+ if(!v)return;const title=v.title.trim(),min=Math.max(0,Math.round(+v.min)||0);if(!title)return toast('경매 이름을 적어 주세요');
+ mut(s=>{if(a){const x=s.auctions.find(y=>y.id===id);if(x&&x.status==='open')Object.assign(x,{title,min,since:v.since||'',note:v.note.trim()})}else s.auctions.push({id:uid(),kind:'order',title,qty:0,min,since:v.since||'',note:v.note.trim(),status:'open',created:today(),bids:[]})})}
+async function bidOrder(id){const a=S.auctions.find(x=>x.id===id);if(!a||a.status!=='open'||a.kind!=='order')return;const mine=a.bids.find(b=>b.sid===me);
+ const v=await ask(`「${a.title}」 순서를 사려면 몇 구미를 낼까요? 높게 적을수록 앞 순서예요. 모두가 꼭 적어야 하고, 적은 금액은 내 통장에서 나가요.${a.min?` 최소 ${a.min}구미부터예요.`:''} 현재 잔액 ${bal(me)}구미`,{input:mine?mine.bid:a.min||0});if(v===false)return;
+ const n=Math.round(+v);if(!(n>=0))return toast('금액을 숫자로 적어 주세요');if(n<(a.min||0))return toast(`최소 입찰가(${a.min}구미) 이상으로 적어 주세요`);if(n>bal(me))return toast('잔액보다 높게 적을 수 없어요');
+ mut(s=>{const x=s.auctions.find(y=>y.id===id);if(!x||x.status!=='open')return;const b=x.bids.find(y=>y.sid===me);if(b){b.bid=n;b.t=Date.now()}else x.bids.push({sid:me,bid:n,t:Date.now()})})}
+async function finishOrder(id){const a=S.auctions.find(x=>x.id===id);if(!a)return;const R=orderCalc(a),miss=R.filter(r=>!r.has),low=R.filter(r=>r.low),nm=r=>st(r.sid)?.name||'?';
+ if(!await ask(`「${a.title}」 순서 경매를 마감할까요? 각자 적은 금액이 통장에서 출금되고 순서가 확정돼요.${miss.length?` 아직 안 낸 학생 ${miss.length}명(${miss.map(nm).join(', ')})은 0구미로 처리돼요.`:''}${low.length?` 잔액이 모자란 학생(${low.map(nm).join(', ')})은 0구미로 처리돼요.`:''}`))return;
+ mut(s=>{const x=s.auctions.find(y=>y.id===id);if(!x||x.status!=='open')return;const r=orderCalc(x),dt=today();
+  r.forEach(w=>{if(w.bid>0)addTx(w.sid,`순서 경매: ${x.title} (${w.rank}번째 · ${w.bid}구미)`,'out',w.bid,'ok','teacher',dt,'auction')});
+  x.status='done';x.res={order:r.map(w=>({sid:w.sid,rank:w.rank,bid:w.bid,note:w.note})),date:dt}})}
+function orderTable(rows,T){const nn=id=>esc(st(id)?.name||'?');return `<div class="tw"><table><tr><th>순서</th><th>이름</th><th>낸 구미</th><th>비고</th></tr>${rows.map(r=>`<tr${r.sid===me?' style="background:#fff7d6"':''}><td class="n"><b>${r.rank}</b></td><td style="text-align:left">${nn(r.sid)}</td><td class="n">${W(r.bid)}</td><td style="text-align:left;white-space:normal">${esc(r.note||'')}</td></tr>`).join('')}</table></div>`}
+function orderCards(T){const op=S.auctions.filter(a=>a.kind==='order'&&a.status==='open').slice().reverse(),dn=S.auctions.filter(a=>a.kind==='order'&&a.status==='done').slice().reverse();
+ const nn=id=>esc(st(id)?.name||'?');
+ const o=op.map(a=>{const m=a.bids.find(b=>b.sid===me),n=a.bids.length,tot=S.students.length;
+  if(T){const R=orderCalc(a);return `<div class="card"><div class="row"><b>🔢 ${esc(a.title)}</b> <span class="tag tye">🟨 진행중</span> <span>제출 ${n}/${tot}명 · 최소 ${W(a.min||0)}${a.since?` · 집계 ${a.since.slice(5).replace('-','/')}부터`:''}</span></div>${a.note?`<div class="mut">${esc(a.note)}</div>`:''}
+   ${n<tot?`<div class="mut">⏳ 아직 안 낸 학생: ${R.filter(r=>!r.has).map(r=>nn(r.sid)).join(', ')}</div>`:'<div class="mut">✅ 모두 제출했어요</div>'}
+   <div class="mut">지금 마감하면 이 순서예요 (학생들에게는 마감 전까지 공개되지 않아요)</div>${orderTable(R,T)}
+   <div class="row"><button class="g" onclick="finishAuc('${a.id}')">순서 확정·마감</button><button class="s" onclick="aucForm('${a.id}')">수정</button><button class="r" onclick="delAuc('${a.id}')">삭제</button></div></div>`}
+  return `<div class="card"><div class="row"><b>🔢 ${esc(a.title)}</b> <span class="tag tye">🟨 진행중</span> <span>최소 ${W(a.min||0)} · 제출 ${n}/${tot}명</span></div>${a.note?`<div class="mut">${esc(a.note)}</div>`:''}
+   <div class="row">${m?`<span class="tag tgr">내가 적은 금액 ${W(m.bid)}구미</span> <button class="s" onclick="bidOrder('${a.id}')">수정</button> <button class="s" onclick="cancelBid('${a.id}')">취소</button>`:`<span class="tag tre">⚠️ 아직 안 냈어요 (모두가 꼭 내야 해요)</span> <button onclick="bidOrder('${a.id}')">구미 적어 내기</button>`}</div>
+   <div class="mut">높은 금액을 낸 학생부터 앞 순서예요. 같은 금액이면 ① 벌금이 적은 순 ② 면제권이 적은 순 ③ 우수활동이 많은 순으로 정해요. 마감하면 낸 금액이 통장에서 나가요. 현재 잔액 ${W(bal(me))}</div></div>`}).join('');
+ const d=dn.map(a=>{const rows=(a.res&&a.res.order)||[];return `<div class="card"><div class="row"><b>🔢 ${esc(a.title)}</b> <span class="tag tgr">✅ 완료</span> <span class="mut">${((a.res&&a.res.date)||'').slice(5).replace('-','/')}</span>${T?` <button class="r" onclick="delAuc('${a.id}')">삭제</button>`:''}</div>${orderTable(rows,T)}</div>`}).join('');
+ return {o,d}}
 function aucTab(){const T=view.teacher,nn=id=>esc(st(id)?.name||'?');
- const op=S.auctions.filter(a=>a.status==='open').slice().reverse(),dn=S.auctions.filter(a=>a.status==='done').slice().sort((a,b)=>((b.res&&b.res.date)||'')<((a.res&&a.res.date)||'')?-1:1);
- const head=T?`<div class="card"><h2>🔨 경매</h2><div class="row"><button onclick="aucForm()">➕ 경매 올리기</button></div><div class="mut">경매 대상을 올리면 학생들이 원하는 입찰 가격을 적어요. 마감하면 가장 높은 가격부터 수량만큼 낙찰되고, 낙찰된 학생은 모두 「낙찰자 중 가장 낮은 입찰가」를 통장에서 내요.</div></div>`:'';
+ const OC=orderCards(T),op=S.auctions.filter(a=>a.kind!=='order'&&a.status==='open').slice().reverse(),dn=S.auctions.filter(a=>a.kind!=='order'&&a.status==='done').slice().sort((a,b)=>((b.res&&b.res.date)||'')<((a.res&&a.res.date)||'')?-1:1);
+ const head=T?`<div class="card"><h2>🔨 경매</h2><div class="row"><button onclick="aucForm()">➕ 경매 올리기</button><button onclick="orderForm()">🔢 순서 경매 올리기</button></div><div class="mut">경매 대상을 올리면 학생들이 원하는 입찰 가격을 적어요. 마감하면 가장 높은 가격부터 수량만큼 낙찰되고, 낙찰된 학생은 모두 「낙찰자 중 가장 낮은 입찰가」를 통장에서 내요.</div></div>`:'';
  const openT=T?`<div class="card"><b>🟨 진행중인 경매</b></div>`+(op.map(a=>{const c=aucCalc(a),rk=a.bids.slice().sort((x,y)=>y.bid-x.bid||((x.t||0)-(y.t||0))),wset=new Set(c.winners.map(w=>w.sid));
   return `<div class="card"><div class="row"><b>${esc(a.title)}</b> <span class="tag tye">🟨 진행중</span> <span>수량 ${a.qty}개 · 최소 ${W(a.min||0)} · 입찰 ${a.bids.length}명</span></div>${a.note?`<div class="mut">${esc(a.note)}</div>`:''}
   <div class="row">${rk.map(b=>`<span class="tag ${wset.has(b.sid)?'tgr':'tgy'}">${nn(b.sid)} ${W(b.bid)}</span>`).join('')||'<span class="mut">아직 입찰이 없어요</span>'}</div>
@@ -637,7 +698,7 @@ function aucTab(){const T=view.teacher,nn=id=>esc(st(id)?.name||'?');
  const doneT=`<div class="card"><b>✅ 완료된 경매</b><div class="tw"><table><tr><th>날짜</th><th>경매 대상</th><th>낙찰가</th><th>낙찰자</th>${T?'<th></th>':'<th>내 결과</th>'}</tr>${dn.map(a=>{const r=a.res||{winners:[],price:0,failed:[]},w=r.winners.find(x=>x.sid===me),m=a.bids.find(b=>b.sid===me);
   const mine=w?`<span class="tag tgr">🟢 낙찰 -${W(r.price)}</span>`:m?`<span class="tag tgy">낙찰 안 됨 (입찰 ${W(m.bid)})${r.failed.some(f=>f.sid===me)?' · 잔액 부족':''}</span>`:'<span class="mut">입찰 안 함</span>';
   return `<tr><td>${(r.date||'').slice(5).replace('-','/')}</td><td style="text-align:left">${esc(a.title)}</td><td class="n">${r.winners.length?W(r.price):'-'}</td><td style="text-align:left">${r.winners.map(x=>nn(x.sid)).join(', ')||'<span class="mut">낙찰자 없음</span>'}${T&&r.failed.length?`<div class="mut">잔액 부족 제외: ${r.failed.map(f=>nn(f.sid)).join(', ')}</div>`:''}</td>${T?`<td><button class="r" onclick="delAuc('${a.id}')">삭제</button></td>`:`<td>${mine}</td>`}</tr>`}).join('')||`<tr><td colspan="5" class="mut">완료된 경매가 아직 없어요</td></tr>`}</table></div></div>`;
- return head+openT+doneT}
+ return head+(OC.o?`<div class="card"><b>🔢 순서 경매</b></div>${OC.o}`:'')+openT+doneT+(OC.d?`<div class="card"><b>🔢 완료된 순서 경매</b></div>${OC.d}`:'')}
 function studentHTML(){const s=st(me);
  return `<div class="top"><h1>🍠 ${esc(s.name)}의 통장${roleOf(me)?` <span class="tag t2">🏅 ${roleOf(me)}</span>`:''}</h1><button class="s" onclick="logout()">나가기</button></div>
  ${assetCard(me)}
