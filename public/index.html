@@ -388,7 +388,7 @@ function stkDetail(sid){const td=today(),dd=d=>d?d.slice(2).replace(/-/g,'.'):'-
  ${cur?`<div class="mut">보유 중 (1주씩)</div><div class="tw"><table><tr><th>주식번호</th><th>산 날</th><th>산 가격</th><th>현재가</th><th>현재 이득</th><th>보유 기간</th></tr>${cur}</table></div>`:''}
  ${sold?`<div class="mut">판매한 주식 (🏫 발행사 매입)</div><div class="tw"><table><tr><th>주식번호</th><th>산 날 → 판 날</th><th>산 가격</th><th>판 가격</th><th>본 이득</th><th>보유 기간</th></tr>${sold}</table></div>`:''}
  <div class="mut">산 날은 거래 기록 기준이에요 (액면분할로 늘어난 주식은 산 날이 없을 수 있어요). 산 가격이 기록되지 않은 주식은 이득 계산에서 빠져요.</div></details>`}
-function holdCard(sid){const mine=S.sh.filter(y=>y.owner===sid);if(!mine.length)return '<div class="mut" style="margin-top:8px">📈 보유 주식이 없어요</div>';
+function holdCard(sid){const mine=S.sh.filter(y=>y.owner===sid);if(!mine.length)return '<div class="mut" style="margin-top:8px">📈 보유 주식이 없어요</div>'+stkDetail(sid);
  let tc=0,tv=0,tq=0;const sgn=n=>(n>=0?'+':'')+W(n),rt=(g,c)=>c>0?`${g>=0?'+':''}${(g/c*100).toFixed(1)}%`:'-';
  const rows=S.stocks.map(x=>{const L=mine.filter(y=>y.stock===x.id);if(!L.length)return '';const q=L.length,C=L.filter(y=>y.cost>0),cq=C.length,cost=Math.round(C.reduce((a,y)=>a+y.cost,0)),val=Math.round(x.price*q),vc=Math.round(x.price*cq),g=vc-cost;tc+=cost;tv+=vc;tq+=q;
   return `<tr><td style="text-align:left">${stTag(x.id)}</td><td class="n">${q}주</td><td class="n">${cq?W(cost):'-'}</td><td class="n">${W(val)}</td><td class="n ${g>=0?'in':'out'}">${cq?sgn(g):'-'}</td><td class="n ${g>=0?'in':'out'}">${cq?rt(g,cost):'-'}</td></tr>`}).join('');
