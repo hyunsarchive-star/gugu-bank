@@ -306,8 +306,17 @@ async function delTrade(id){if(!await ask('이 거래 기록을 삭제할까요?
 async function delPoolOrders(){const id=$('#ps').value;if(!await ask('이 종목의 발행사 매도 주문을 모두 삭제할까요?'))return;mut(s=>{s.ord=s.ord.filter(o=>!(o.stock===id&&!o.sid&&o.status==='open'))})}
 const NK={trade:'거래 주간 뉴스',notice:'거래 불가능 주간 후속 뉴스'},HL={a:'전반기',b:'후반기'};
 const newsOrd=n=>(n.m||0)*100+(n.h==='b'?10:0)+(n.k==='notice'?5:0);
-function newsHTML(del){const g={};S.news.slice().sort((a,b)=>newsOrd(a)-newsOrd(b)||((a.date||'')<(b.date||'')?-1:1)).forEach(n=>{const key=n.m?`${n.m}월 ${HL[n.h]||''} ${NK[n.k]||'뉴스'}`:'기타 뉴스';(g[key]=g[key]||[]).push(n)});
- return Object.keys(g).map((k,i)=>`${i?'<div class="mut" style="text-align:center">ㅡ</div>':''}<div style="margin-top:6px"><b>📰 ${esc(k)}</b></div>${g[k].map(n=>`<div style="margin:4px 0 4px 8px">• ${stTag(n.stock)} ${esc(n.text)}${del?` <button class="s" onclick="delNews('${n.id}')">삭제</button>`:''}</div>`).join('')}`).join('')||'<div class="mut">아직 뉴스가 없어요</div>'}
+function nTog(k,o){view.nopen=view.nopen||{};view.nopen[k]=o}
+function nAll(o){const ks=[];S.news.forEach(n=>{if(n.m){ks.push(`p${n.m}${n.h||''}`);ks.push(`p${n.m}${n.h||''}${n.k||''}`)}else ks.push('etc')});view.nopen=view.nopen||{};ks.forEach(k=>view.nopen[k]=o);render()}
+// 뉴스: 월·전반/후반 → 거래 주간 / 거래 불가능 주간 으로 나눠서 각각 접고 펼 수 있어요 (가장 최근 회차는 처음에 펼쳐져 있어요)
+function newsHTML(del){const P={},E=[];S.news.slice().sort((a,b)=>newsOrd(a)-newsOrd(b)||((a.date||'')<(b.date||'')?-1:1)).forEach(n=>{if(!n.m){E.push(n);return}const pk=`p${n.m}${n.h||''}`,P1=P[pk]||(P[pk]={t:`${n.m}월 ${HL[n.h]||''}`,K:{}});(P1.K[n.k||'']=P1.K[n.k||'']||[]).push(n)});
+ const pks=Object.keys(P),last=pks[pks.length-1],no=view.nopen=view.nopen||{},isO=(k,d)=>k in no?no[k]:d;
+ const line=n=>`<div style="margin:4px 0 4px 8px">• ${stTag(n.stock)} ${esc(n.text)}${del?` <button class="s" onclick="delNews('${n.id}')">삭제</button>`:''}</div>`;
+ const det=(k,d,title,body,sub)=>`<details ${isO(k,d)?'open':''} ontoggle="nTog('${k}',this.open)" style="margin:${sub?'2px 0 2px 10px':'6px 0'}"><summary>${sub?'':'📰 '}<b>${title}</b></summary>${body}</details>`;
+ const out=pks.map(pk=>{const P1=P[pk],ks=Object.keys(P1.K).sort((a,b)=>(a==='notice')-(b==='notice')),cnt=ks.reduce((a,k)=>a+P1.K[k].length,0);
+  return det(pk,pk===last,`${esc(P1.t)} <span class="mut">(${cnt})</span>`,ks.map(k=>det(pk+k,pk===last,`${esc(NK[k]||'뉴스')} <span class="mut">(${P1.K[k].length})</span>`,P1.K[k].map(line).join(''),1)).join(''))}).join('')
+  +(E.length?det('etc',false,`기타 뉴스 <span class="mut">(${E.length})</span>`,E.map(line).join('')):'');
+ return out?`<div class="row" style="margin:4px 0"><button class="s" onclick="nAll(true)">모두 펼치기</button><button class="s" onclick="nAll(false)">모두 접기</button></div>${out}`:'<div class="mut">아직 뉴스가 없어요</div>'}
 function addNews(){const t=$('#nt').value.trim();if(!t)return toast('뉴스 내용을 적어 주세요');mut(s=>s.news.push({id:uid(),m:+$('#nm').value,h:$('#nh').value,k:$('#nk').value,stock:$('#nsx').value,text:t,date:today()}))}
 function delNews(id){mut(s=>{s.news=s.news.filter(n=>n.id!==id)})}
 async function poolSell(){const id=$('#ps').value,p=Math.round(+$('#pq').value),n=Math.round(+$('#pn').value);if(!(p>0&&n>0))return toast('가격과 수량을 적어요');
