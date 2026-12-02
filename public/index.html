@@ -246,7 +246,7 @@ function stocks(sid,canAdd){
  const mt=S.trades.filter(t=>t.buyer===sid||t.seller===sid).slice(-12).reverse().map(t=>{const sell=t.seller===sid,g=t.price-t.cost;return `<tr><td>${t.date.slice(5)}</td><td>${t.tk}</td><td class="${sell?'sell':'buy'}">${sell?'매도':'매수'}</td><td class="n">${W(t.price)}</td><td class="n">${sell&&t.cost>0?W(Math.round(t.cost)):'-'}</td><td class="n ${g>=0?'in':'out'}">${sell&&t.cost>0?(g>=0?'+':'')+W(Math.round(g)):'-'}</td></tr>`}).join('');
  const spl=S.splits.slice(-3).reverse().map(t=>`<div style="margin:6px 0">${view.teacher?`<button class="r" onclick="delSplit('${t.id}')">삭제</button> `:''}<b>${esc(stk(t.stock)?.name||'')}</b> ${t.fr}주 → ${t.to}주 <span class="mut">(${t.date.slice(5)})</span> · 내 주식 <b>${t.before[sid]||0}주 → ${t.after[sid]||0}주</b>${view.teacher?` <button class="r" onclick="delSplit('${t.id}')">삭제</button>`:''}</div>`).join('');
  const nw=S.news.slice(-6).reverse().map(n=>`<div style="margin:6px 0">📰 <b>${n.week?n.week+'주차 · ':''}${n.stock==='all'?'전체':esc(stk(n.stock)?.name||'')}</b> — ${esc(n.text)}</div>`).join('');
- return mktBar('stock')+`<div class="card"><b>📰 주식 뉴스</b>${newsHTML(view.teacher)}</div>
+ return mktBar('stock')+`<div class="card"><b>📰 주식 뉴스</b>${newsNewCount()?' '+NEWTAG:''}${newsHTML(view.teacher)}</div>
  ${spl?`<div class="card"><b>📢 액면분할 안내</b>${spl}</div>`:''}<div class="card"><b>주식 시세</b> <span class="mut">평가손익 합계 <span class="${totpl>=0?'in':'out'}">${totpl>=0?'+':''}${W(totpl)}</span> · 실현손익 <span class="${real>=0?'in':'out'}">${real>=0?'+':''}${W(Math.round(real))}</span></span><div class="tw"><table><tr><th>종목</th><th>현재가</th><th>보유</th><th>평균 매입가</th><th>평가손익</th><th>발행사 보유</th></tr>${rows}</table></div></div>
  ${discHist()}<div class="card"><b>📈 시세 그래프</b> <span class="mut">종목의 버튼을 누르면 팝업으로 열려요</span>${S.stocks.map(x=>`<div class="row" style="margin:6px 0;align-items:center">${stTag(x.id)} <span class="mut">${esc(x.code)} · 현재가 ${W(x.price)}</span> <button class="s" onclick="chartPop('${x.id}')">📈 그래프 보기</button></div>`).join('')}</div>
  ${sid?`<div class="card"><b>내 주식</b><div class="tw"><table><tr><th>주식 번호</th><th>종목</th><th>산 가격</th><th>매도</th></tr>${mys||'<tr><td colspan="4" class="mut">가진 주식이 없어요</td></tr>'}</table></div></div>`:''}
@@ -306,16 +306,25 @@ async function delTrade(id){if(!await ask('이 거래 기록을 삭제할까요?
 async function delPoolOrders(){const id=$('#ps').value;if(!await ask('이 종목의 발행사 매도 주문을 모두 삭제할까요?'))return;mut(s=>{s.ord=s.ord.filter(o=>!(o.stock===id&&!o.sid&&o.status==='open'))})}
 const NK={trade:'거래 주간 뉴스',notice:'거래 불가능 주간 후속 뉴스'},HL={a:'전반기',b:'후반기'};
 const newsOrd=n=>(n.m||0)*100+(n.h==='b'?10:0)+(n.k==='notice'?5:0);
+// 새 뉴스 표시(NEW!): 학생이 주식 탭을 보고 나가면 그때까지의 뉴스를 "본 것"으로 기억해요 (이 기기의 브라우저에 저장)
+const nseenKey=()=>'nseen_'+me;
+function nseenGet(){try{const v=localStorage.getItem(nseenKey());return v?JSON.parse(v):view._ns||null}catch(e){return view._ns||null}}
+function nseenSave(a){view._ns=a;try{localStorage.setItem(nseenKey(),JSON.stringify(a))}catch(e){}}
+function newsSync(){if(view.teacher||!me)return;const seen=nseenGet(),ids=S.news.map(n=>n.id);if(seen===null){nseenSave(ids);return}
+ if(view.tab==='stock')view._wasStock=true;else if(view._wasStock){view._wasStock=false;nseenSave(ids)}}
+const newsIsNew=n=>!view.teacher&&!!me&&!(nseenGet()||[]).includes(n.id);
+const newsNewCount=()=>view.teacher||!me?0:S.news.filter(newsIsNew).length;
+const NEWTAG='<span class="tag tre">NEW!</span> ';
 function nTog(k,o){view.nopen=view.nopen||{};view.nopen[k]=o}
 function nAll(o){const ks=[];S.news.forEach(n=>{if(n.m){ks.push(`p${n.m}${n.h||''}`);ks.push(`p${n.m}${n.h||''}${n.k||''}`)}else ks.push('etc')});view.nopen=view.nopen||{};ks.forEach(k=>view.nopen[k]=o);render()}
 // 뉴스: 월·전반/후반 → 거래 주간 / 거래 불가능 주간 으로 나눠서 각각 접고 펼 수 있어요 (가장 최근 회차는 처음에 펼쳐져 있어요)
 function newsHTML(del){const P={},E=[];S.news.slice().sort((a,b)=>newsOrd(a)-newsOrd(b)||((a.date||'')<(b.date||'')?-1:1)).forEach(n=>{if(!n.m){E.push(n);return}const pk=`p${n.m}${n.h||''}`,P1=P[pk]||(P[pk]={t:`${n.m}월 ${HL[n.h]||''}`,K:{}});(P1.K[n.k||'']=P1.K[n.k||'']||[]).push(n)});
  const pks=Object.keys(P),last=pks[pks.length-1],no=view.nopen=view.nopen||{},isO=(k,d)=>k in no?no[k]:d;
- const line=n=>`<div style="margin:4px 0 4px 8px">• ${stTag(n.stock)} ${esc(n.text)}${del?` <button class="s" onclick="delNews('${n.id}')">삭제</button>`:''}</div>`;
+ const line=n=>`<div style="margin:4px 0 4px 8px">• ${newsIsNew(n)?NEWTAG:''}${stTag(n.stock)} ${esc(n.text)}${del?` <button class="s" onclick="delNews('${n.id}')">삭제</button>`:''}</div>`;
  const det=(k,d,title,body,sub)=>`<details ${isO(k,d)?'open':''} ontoggle="nTog('${k}',this.open)" style="margin:${sub?'2px 0 2px 10px':'6px 0'}"><summary>${sub?'':'📰 '}<b>${title}</b></summary>${body}</details>`;
- const out=pks.map(pk=>{const P1=P[pk],ks=Object.keys(P1.K).sort((a,b)=>(a==='notice')-(b==='notice')),cnt=ks.reduce((a,k)=>a+P1.K[k].length,0);
-  return det(pk,pk===last,`${esc(P1.t)} <span class="mut">(${cnt})</span>`,ks.map(k=>det(pk+k,pk===last,`${esc(NK[k]||'뉴스')} <span class="mut">(${P1.K[k].length})</span>`,P1.K[k].map(line).join(''),1)).join(''))}).join('')
-  +(E.length?det('etc',false,`기타 뉴스 <span class="mut">(${E.length})</span>`,E.map(line).join('')):'');
+ const out=pks.map(pk=>{const P1=P[pk],ks=Object.keys(P1.K).sort((a,b)=>(a==='notice')-(b==='notice')),cnt=ks.reduce((a,k)=>a+P1.K[k].length,0),nw=ks.reduce((a,k)=>a+P1.K[k].filter(newsIsNew).length,0);
+  return det(pk,pk===last||nw>0,`${esc(P1.t)} <span class="mut">(${cnt})</span>${nw?' '+NEWTAG:''}`,ks.map(k=>{const nk=P1.K[k].filter(newsIsNew).length;return det(pk+k,pk===last||nk>0,`${esc(NK[k]||'뉴스')} <span class="mut">(${P1.K[k].length})</span>${nk?' '+NEWTAG:''}`,P1.K[k].map(line).join(''),1)}).join(''))}).join('')
+  +(E.length?det('etc',E.some(newsIsNew),`기타 뉴스 <span class="mut">(${E.length})</span>`,E.map(line).join('')):'');
  return out?`<div class="row" style="margin:4px 0"><button class="s" onclick="nAll(true)">모두 펼치기</button><button class="s" onclick="nAll(false)">모두 접기</button></div>${out}`:'<div class="mut">아직 뉴스가 없어요</div>'}
 function addNews(){const t=$('#nt').value.trim();if(!t)return toast('뉴스 내용을 적어 주세요');mut(s=>s.news.push({id:uid(),m:+$('#nm').value,h:$('#nh').value,k:$('#nk').value,stock:$('#nsx').value,text:t,date:today()}))}
 function delNews(id){mut(s=>{s.news=s.news.filter(n=>n.id!==id)})}
@@ -718,10 +727,10 @@ function aucTab(){const T=view.teacher,nn=id=>esc(st(id)?.name||'?');
   const mine=w?`<span class="tag tgr">🟢 낙찰 -${W(r.price)}</span>`:m?`<span class="tag tgy">낙찰 안 됨 (입찰 ${W(m.bid)})${r.failed.some(f=>f.sid===me)?' · 잔액 부족':''}</span>`:'<span class="mut">입찰 안 함</span>';
   return `<tr><td>${(r.date||'').slice(5).replace('-','/')}</td><td style="text-align:left">${esc(a.title)}</td><td class="n">${r.winners.length?W(r.price):'-'}</td><td style="text-align:left">${r.winners.map(x=>nn(x.sid)).join(', ')||'<span class="mut">낙찰자 없음</span>'}${T&&r.failed.length?`<div class="mut">잔액 부족 제외: ${r.failed.map(f=>nn(f.sid)).join(', ')}</div>`:''}</td>${T?`<td><button class="r" onclick="delAuc('${a.id}')">삭제</button></td>`:`<td>${mine}</td>`}</tr>`}).join('')||`<tr><td colspan="5" class="mut">완료된 경매가 아직 없어요</td></tr>`}</table></div></div>`;
  return head+(OC.o?`<div class="card"><b>🔢 순서 경매</b></div>${OC.o}`:'')+openT+doneT+(OC.d?`<div class="card"><b>🔢 완료된 순서 경매</b></div>${OC.d}`:'')}
-function studentHTML(){const s=st(me);
+function studentHTML(){newsSync();const s=st(me);
  return `<div class="top"><h1>🍠 ${esc(s.name)}의 통장${roleOf(me)?` <span class="tag t2">🏅 ${roleOf(me)}</span>`:''}</h1><button class="s" onclick="logout()">나가기</button></div>
  ${assetCard(me)}
- ${tabsHTML([['ledger','입출금 통장'],['pending','승인 대기'+(myPend().tx.length+myPend().dep.length?` (${myPend().tx.length+myPend().dep.length})`:'')],['dep','예금'],['cat','수입처·소비처'],['job','직업'],['stock','주식'],['prop','부동산'],['gig','아르바이트'+(newGigs()?` (${newGigs()})`:'')],['auction','경매']])}
+ ${tabsHTML([['ledger','입출금 통장'],['pending','승인 대기'+(myPend().tx.length+myPend().dep.length?` (${myPend().tx.length+myPend().dep.length})`:'')],['dep','예금'],['cat','수입처·소비처'],['job','직업'],['stock','주식'+(newsNewCount()&&view.tab!=='stock'?' NEW!':'')],['prop','부동산'],['gig','아르바이트'+(newGigs()?` (${newGigs()})`:'')],['auction','경매']])}
  ${view.tab==='ledger'?ledger(me,true):view.tab==='pending'?pendTab():view.tab==='dep'?deposits(me,true):view.tab==='prop'?props(me,true):view.tab==='job'?jobsTab():view.tab==='gig'?gigTab():view.tab==='auction'?aucTab():view.tab==='cat'?catTab():stocks(me,true)}`}
 
 function teacherHTML(){
