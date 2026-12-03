@@ -85,3 +85,50 @@ export function publicState(state) {
   });
   return c;
 }
+
+// ───── 서버 백업 (KV 안에 최근 10개까지 보관) ─────
+export const BK_PREFIX = 'bk:';
+export const BK_KEEP = 10;
+export const kstOf = (d) => new Date(d.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 19) + '+09:00';
+
+// 저장된 서버 백업 목록 (최신이 먼저). 목록용 정보는 KV 메타데이터에 들어 있어서 본문을 읽지 않아요.
+export async function listBackups(env) {
+  const out = [];
+  let cursor;
+  do {
+    const r = await env.BANK.list({ prefix: BK_PREFIX, cursor });
+    for (const k of r.keys) out.push({ id: k.name, ...(k.metadata || {}) });
+    cursor = r.list_complete ? undefined : r.cursor;
+  } while (cursor);
+  return out.sort((a, b) => (a.id < b.id ? 1 : -1));
+}
+
+// 현재 데이터를 서버 백업으로 저장하고, 다시 읽어서 확인해요. 실패하면 null. 성공하면 오래된 것부터 지워 10개만 남겨요.
+export async function makeBackup(env, doc, kind) {
+  if (!doc || !doc.state) return null;
+  const now = new Date();
+  const id = BK_PREFIX + now.toISOString();
+  const body = JSON.stringify({ app: 'gugu-bank', kind: 'server-backup', backupAt: now.toISOString(), backupAtKST: kstOf(now), rev: doc.rev, state: doc.state });
+  const meta = { backupAt: now.toISOString(), backupAtKST: kstOf(now), kind, rev: doc.rev, size: body.length, students: (doc.state.students || []).length, tx: (doc.state.tx || []).length };
+  try {
+    await env.BANK.put(id, body, { metadata: meta });
+    if ((await env.BANK.get(id)) !== body) return null;
+  } catch (e) {
+    return null;
+  }
+  try {
+    const all = await listBackups(env);
+    for (const o of all.slice(BK_KEEP)) await env.BANK.delete(o.id);
+  } catch (e) { /* 정리는 실패해도 괜찮아요 */ }
+  return { id, ...meta };
+}
+
+// 오늘(한국 시간) 자동 백업이 아직 없으면 하나 만들어요. 교사가 로그인하거나 복원 화면을 열 때 확인해요.
+export async function autoDaily(env) {
+  try {
+    const day = kstOf(new Date()).slice(0, 10);
+    const all = await listBackups(env);
+    if (all.some((b) => b.kind === 'auto' && (b.backupAtKST || '').slice(0, 10) === day)) return;
+    await makeBackup(env, await loadDoc(env), 'auto');
+  } catch (e) { /* 자동 백업이 실패해도 로그인은 그대로 */ }
+}
