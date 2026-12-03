@@ -2,9 +2,9 @@
 // 순서:  ① 교사 확인 → ② 백업 파일 검증 → ③ 현재 데이터를 안전 백업(KV 별도 키)에 저장하고 다시 읽어 확인
 //        → ④ 그때서야 BANK 의 state 를 백업 내용으로 교체 (rev 는 현재보다 크게)
 // ②③ 중 하나라도 실패하면 현재 데이터는 전혀 바뀌지 않아요.
-import { json, readAuth, loadDoc, saveDoc } from '../_lib/util.js';
+import { json, readAuth, loadDoc, saveDoc, listBackups, BK_PREFIX } from '../_lib/util.js';
 
-const ARR = ['auctions', 'students', 'tx', 'deps', 'stocks', 'orders', 'props', 'preq', 'sh', 'ord', 'trades', 'news', 'jobs', 'apps', 'assign', 'ptx', 'gigs', 'splits', 'officers'];
+const ARR = ['auctions', 'loanProds', 'loans', 'students', 'tx', 'deps', 'stocks', 'orders', 'props', 'preq', 'sh', 'ord', 'trades', 'news', 'jobs', 'apps', 'assign', 'ptx', 'gigs', 'splits', 'officers'];
 const OBJ = ['mkt', 'snap', 'sdisc', 'job', 'catalog'];
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
@@ -52,9 +52,12 @@ export async function onRequestPost({ request, env }) {
   }
   let backup = body && body.backup;
   if (body && body.server) {
-    // 서버에 저장해 둔 가장 최근 백업으로 복원
-    const raw = await env.BANK.get('backup-latest');
-    if (!raw) return json({ ok: false, error: '서버에 저장된 백업이 없어요. 현재 데이터는 그대로예요.' }, 404);
+    // 서버에 저장해 둔 백업으로 복원 (server: 백업 id, true 면 가장 최근 것)
+    let id = typeof body.server === 'string' ? body.server : '';
+    if (!id) id = ((await listBackups(env))[0] || {}).id || '';
+    if (!id.startsWith(BK_PREFIX)) return json({ ok: false, error: '서버에 저장된 백업이 없어요. 현재 데이터는 그대로예요.' }, 404);
+    const raw = await env.BANK.get(id);
+    if (!raw) return json({ ok: false, error: '그 서버 백업을 찾을 수 없어요. 현재 데이터는 그대로예요.' }, 404);
     try { backup = JSON.parse(raw); } catch (e) { return json({ ok: false, error: '서버 백업을 읽지 못했어요. 현재 데이터는 그대로예요.' }, 500); }
   }
 
