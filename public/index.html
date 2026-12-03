@@ -578,18 +578,26 @@ function backupJSON_local(){const c=JSON.parse(JSON.stringify(S));delete c.tpin;
 async function backupFile(){if(!view.teacher||!TOKEN)return;let r;try{r=await fetch('/api/backup',{headers:{Authorization:'Bearer '+TOKEN},cache:'no-store'})}catch(e){return toast('서버에 연결할 수 없어요')}
  if(!r.ok){let j={};try{j=await r.json()}catch(e){}return toast('백업 실패: '+(j.error||r.status))}
  const cd=r.headers.get('Content-Disposition')||'',m=/filename="([^"]+)"/.exec(cd),d=new Date(Date.now()+9*36e5).toISOString(),name=m?m[1]:`gugu-bank-backup-${d.slice(0,10)}-${d.slice(11,13)}${d.slice(14,16)}.json`;
- dlFile(name,'application/json',await r.text());toast('백업 파일을 만들었어요')}
-async function loadBk(){if(!view.teacher||!TOKEN)return;try{const r=await fetch('/api/backup?info=1',{headers:{Authorization:'Bearer '+TOKEN},cache:'no-store'});if(r.ok)view.bk=await r.json();else view.bk={exists:false}}catch(e){view.bk=view.bk||{exists:false}}render()}
+ dlFile(name,'application/json',await r.text());toast('백업 파일을 만들었어요');api('backup',{method:'POST',body:{mark:'file'}}).then(loadBk)}
+async function loadBk(){if(!view.teacher||!TOKEN)return;try{const r=await fetch('/api/backup?list=1',{headers:{Authorization:'Bearer '+TOKEN},cache:'no-store'});if(r.ok)view.bk=await r.json();else view.bk=view.bk||{exists:false,items:[]}}catch(e){view.bk=view.bk||{exists:false,items:[]}}render()}
 function bkText(){const b=view.bk;if(!b)return '확인 중…';return b.exists?`${whenKST(b)} (학생 ${b.students}명 · 통장 기록 ${b.tx}건)`:'아직 서버에 저장한 백업이 없어요'}
 let bkBusy=false;
-async function backupJSON(){if(!view.teacher||!TOKEN||bkBusy)return;bkBusy=true;let r;try{r=await api('backup',{method:'POST'})}catch(e){bkBusy=false;return toast('서버에 연결할 수 없어요')}bkBusy=false;
- if(r.status===200&&r.j&&r.j.ok){view.bk={exists:true,backupAt:r.j.backupAt,backupAtKST:r.j.backupAtKST,rev:r.j.rev,students:r.j.students,tx:r.j.tx};render();toast(`서버에 백업했어요 (${whenKST(r.j)})`)}
+async function backupJSON(){if(!view.teacher||!TOKEN||bkBusy)return;bkBusy=true;let r;try{r=await api('backup',{method:'POST',body:{}})}catch(e){bkBusy=false;return toast('서버에 연결할 수 없어요')}bkBusy=false;
+ if(r.status===200&&r.j&&r.j.ok){toast(`서버에 백업했어요 (${whenKST(r.j)})`);loadBk()}
  else toast('백업 실패: '+((r.j&&r.j.error)||r.status))}
-async function restoreServer(){if(!view.teacher||!TOKEN)return;if(!view.bk||!view.bk.exists)return toast('서버에 저장된 백업이 없어요');
- if(!await ask(`서버에 저장된 백업(${whenKST(view.bk)} 시점)으로 현재 데이터를 덮어씁니다. 계속하시겠습니까?`))return;
- const r=await api('restore',{method:'POST',body:{server:true}});
- if(r.status===200&&r.j&&r.j.ok){const l=await fetchState();if(l)S=norm(l);rstMsg(true,`✅ 복원을 완료했습니다! ${esc(whenKST(view.bk))} 시점의 서버 백업으로 돌아갔어요. 복원 전 데이터는 서버에 안전 백업(${esc(r.j.safetyKey||'없음')})으로 보관했어요.`);await notice(`복원을 완료했습니다.\n\n${whenKST(view.bk)} 시점의 데이터로 돌아갔어요.`)}
+async function restoreServer(id){if(!view.teacher||!TOKEN)return;const it=(view.bk&&view.bk.items||[]).find(x=>x.id===id)||view.bk;if(!it||!it.exists&&!it.id)return toast('서버에 저장된 백업이 없어요');
+ if(!await ask(`서버에 저장된 백업(${whenKST(it)} 시점)으로 현재 데이터를 덮어씁니다. 계속하시겠습니까?`))return;
+ const r=await api('restore',{method:'POST',body:{server:id||true}});
+ if(r.status===200&&r.j&&r.j.ok){const l=await fetchState();if(l)S=norm(l);loadBk();rstMsg(true,`✅ 복원을 완료했습니다! ${esc(whenKST(it))} 시점의 서버 백업으로 돌아갔어요. 복원 전 데이터는 서버에 안전 백업(${esc(r.j.safetyKey||'없음')})으로 보관했어요.`);await notice(`복원을 완료했습니다.\n\n${whenKST(it)} 시점의 데이터로 돌아갔어요.`)}
  else{const e=(r.j&&r.j.error)||'서버에 연결할 수 없어요.';rstMsg(false,`❌ 복원 실패: ${esc(e)}${/그대로예요/.test(e)?'':' 현재 데이터는 그대로예요.'}`)}}
+async function delBk(id){const it=(view.bk&&view.bk.items||[]).find(x=>x.id===id);if(!it)return;if(!await ask(`${whenKST(it)} 서버 백업을 삭제할까요? (현재 데이터는 그대로예요)`))return;const r=await api('backup?id='+encodeURIComponent(id),{method:'DELETE'});if(r.status===200&&r.j&&r.j.ok){toast('백업을 삭제했어요');loadBk()}else toast('삭제 실패: '+((r.j&&r.j.error)||r.status))}
+function bkPanel(){const b=view.bk,L=(b&&b.items)||[],kb=n=>n?Math.max(1,Math.round(n/1024))+'KB':'-',fa=b&&b.fileAt?whenKST({backupAt:b.fileAt}):'아직 없어요';
+ return `<div class="card"><h2>💾 백업·복원</h2>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px"><div class="card" style="margin:0"><div class="mut">☁️ 최종 서버 백업</div><b>${b?(b.exists?whenKST(b):'아직 없어요'):'확인 중…'}</b></div><div class="card" style="margin:0"><div class="mut">💾 최종 파일 백업</div><b>${b?fa:'확인 중…'}</b></div></div>
+ <div class="mut" style="margin:8px 0">서버 백업은 Cloudflare 안에 최근 10개까지 보관돼요 (하루 한 번 자동 백업 포함: 그날 처음 교사가 로그인하면 만들어요). 파일 백업은 이 컴퓨터에 .json 파일로 저장돼요.</div>
+ <div class="row"><button class="g" onclick="backupJSON()">☁️ 지금 서버 백업</button><button class="g" onclick="backupFile()">💾 파일로 백업 받기</button><button class="s" onclick="pickRestore()">📂 파일에서 복원</button><button onclick="backupCSV()">📄 학생 통장 내역 (.csv · 엑셀용)</button></div>
+ <div class="tw"><table><tr><th>서버 백업 시각</th><th>방식</th><th>크기</th><th>학생·기록</th><th></th></tr>${L.map(x=>`<tr><td style="text-align:left">${whenKST(x)}</td><td>${x.kind==='auto'?'자동':'수동·관리자'}</td><td class="n">${kb(x.size)}</td><td class="n">${x.students||0}명 · ${x.tx||0}건</td><td style="white-space:nowrap"><button class="s" onclick="restoreServer('${x.id}')">↩️ 복원</button> <button class="r" onclick="delBk('${x.id}')" title="삭제">🗑</button></td></tr>`).join('')||`<tr><td colspan="5" class="mut">${b?'서버 백업이 아직 없어요':'불러오는 중…'}</td></tr>`}</table></div>
+ <div class="mut">복원은 백업으로 현재 데이터를 통째로 바꿔요. 복원 직전 현재 데이터는 자동으로 따로 보관돼요. 전체 백업에는 학생·통장·예금·주식·부동산·직업·아르바이트·대출 등 모든 자료가 들어 있어요 (비밀번호는 암호화된 값으로만).</div></div>`}
 // ───── 백업 복원 (교사 전용) ─────
 // 파일 선택 칸은 화면이 자동 갱신돼도 사라지지 않게 #app 밖에 한 번만 만들어 둬요 (교사가 「백업 복원」을 누를 때만 쓰여요)
 function pickRestore(){if(!view.teacher||!TOKEN)return;let f=document.getElementById('rf');if(!f){f=document.createElement('input');f.type='file';f.id='rf';f.accept='.json,application/json';f.style.display='none';f.onchange=()=>restoreFile(f);document.body.appendChild(f)}f.value='';f.click()}
@@ -611,7 +619,7 @@ function backupCSV(){const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',stt={ok
  S.students.forEach(s=>S.tx.filter(t=>t.sid===s.id).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0).forEach(t=>rows.push([s.name,t.date,t.memo,t.type==='in'?'입금':'출금',t.type==='in'?t.amt:'',t.type==='in'?'':t.amt,stt[t.status]||t.status,t.reason||''])));
  dlFile(`고구마은행_통장내역_${today()}.csv`,'text/csv;charset=utf-8','\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n'));toast('통장 내역 파일을 만들었어요')}
 function resetTab(){const ml=m=>m.slice(0,4)+'년 '+(+m.slice(5))+'월';
- return rstBox()+`<div class="card"><h2>💾 학생 자료 백업</h2><div class="mut">지우기 전에 꼭 백업해 두세요. 「데이터 백업」은 파일을 내려받지 않고 서버 안에 한 번 저장해요 (다시 누르면 최신 내용으로 바뀌어요).</div><div class="card" style="background:var(--bg,#fafafa)">🕒 <b>가장 최근 서버 백업</b>: ${bkText()}</div><div class="row"><button class="g" onclick="backupJSON()">💾 데이터 백업 (서버에 저장)</button><button class="s" onclick="restoreServer()">♻️ 서버 백업으로 복원</button><button class="s" onclick="backupFile()">⬇️ 백업 파일 내려받기 (.json)</button><button class="s" onclick="pickRestore()">📂 파일로 복원</button><button onclick="backupCSV()">📄 학생 통장 내역 (.csv · 엑셀용)</button></div><div class="mut">전체 백업에는 학생·통장·예금·주식·부동산·직업·아르바이트 등 모든 자료가 들어 있어요 (비밀번호는 원문 없이 암호화된 값으로만 들어가요). 복원은 백업 파일로 현재 데이터를 통째로 바꿔요. 복원 직전 현재 데이터는 자동으로 따로 보관돼요.. 통장 내역 파일은 학생별 입출금 기록을 엑셀로 열 수 있어요.</div></div>
+ return rstBox()+`${bkPanel()}
  <div class="card"><h2>🧹 탭 관리 (데이터 삭제)</h2><div class="mut">탭마다 내용을 월별로 지우거나 전부 지울 수 있어요. 학생 명단·비밀번호·주식 종목·직업 목록·자리 목록·수입처/소비처는 지워지지 않아요. 지운 뒤에는 되돌릴 수 없어요.</div></div>`+
  Object.values(RS).map(g=>`<div class="card"><b>${g.n}</b><div class="tw"><table><tr><th>항목</th><th>개수</th><th>월별 삭제</th><th>전체 삭제</th></tr>${g.it.map(i=>{const ms=i.ms?[...new Set(i.ms(S).filter(Boolean))].sort():[];return `<tr><td>${i.n}</td><td class="n">${i.cnt(S)}</td><td>${i.m?(ms.length?`<select id="rm_${i.k}">${ms.map(m=>`<option value="${m}">${ml(m)}</option>`).join('')}</select> <button class="r" onclick="resetItem('${i.k}','m')">월 삭제</button>`:'<span class="mut">-</span>'):'<span class="mut">월별 없음</span>'}</td><td><button class="r" onclick="resetItem('${i.k}','all')">전체 삭제</button></td></tr>`}).join('')}</table></div></div>`).join('')+
  `<div class="card"><b>⚠️ 모든 탭 한꺼번에</b><div class="mut">학생 명단과 설정만 남기고 모든 기록을 지워요.</div><button class="r" onclick="resetAll()">전부 지우기</button></div>`}
@@ -786,6 +794,7 @@ function studentHTML(){newsSync();const s=st(me);
 function teacherHTML(){
  const pend=S.preq.filter(t=>t.status==='wait').length+S.tx.filter(t=>t.status==='wait').length+S.deps.filter(d=>d.status==='wait').length+dueDeps().length+cands().length;
  if(view.bk===undefined){view.bk=null;loadBk()}
+ if(view.tab==='reset'){if(!view._bkr){view._bkr=1;loadBk()}}else view._bkr=0;
  let body='';
  if(view.tab==='queue')body=queue();else if(view.tab==='reset')body=resetTab();else if(view.tab==='auction')body=aucTab();else if(view.tab==='loan')body=loanTab();else if(view.tab==='depadm')body=depAdmin();else if(view.tab==='pay')body=payHTML();else if(view.tab==='stu')body=manageStu();else if(view.tab==='stk')body=manageStk()+'<h2>👀 학생에게 보이는 화면 (삭제 버튼 포함)</h2>'+stocks(null,false);else if(view.tab==='estate')body=estateTab();else if(view.tab==='job')body=jobsTab();else if(view.tab==='cat')body=catTab();else if(view.tab==='gig')body=gigTab();
  else{const sel=`<div class="row"><select onchange="view.sid=this.value;render()"><option value="">학생 선택</option>${S.students.map(s=>`<option value="${s.id}" ${view.sid===s.id?'selected':''}>${esc(s.name)} (${W(bal(s.id))})</option>`).join('')}</select></div>`;
